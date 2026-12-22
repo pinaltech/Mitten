@@ -23,3 +23,11 @@
 # Mitten web: the wasm build output
 /target/wasm/
 /web/dist/
+
+# Flatpak builds
+/.flatpak-builder/
+/build-dir/
+/build-repo/
+/build/
+/out/
+__pycache__/

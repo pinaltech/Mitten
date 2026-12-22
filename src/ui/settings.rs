@@ -5,6 +5,15 @@ use mitten::loading::{self, ImageSizes};
 use std::rc::Rc;
 
 /// A small uppercase section title with a rule beneath it.
+/// "Beta Build" for the rolling beta (built with `MITTEN_CHANNEL=beta`),
+/// otherwise "Version X.Y.Z".
+fn version_label() -> String {
+    match option_env!("MITTEN_CHANNEL") {
+        Some("beta") => "Beta Build".into(),
+        _ => concat!("Version ", env!("CARGO_PKG_VERSION")).into(),
+    }
+}
+
 pub(super) fn section(title: &str, c: Colors) -> Div {
     div()
         .pt_2()
@@ -437,6 +446,7 @@ impl MittenApp {
                     c,
                 ))
             })
+            .child(setting("Mitten", &version_label(), div(), c))
     }
     pub(super) fn save_preferences(&mut self) {
         if let Err(e) = self.preferences.save(&self.config_path) {

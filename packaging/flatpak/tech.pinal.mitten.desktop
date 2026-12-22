@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Mitten
+GenericName=Photo Library
+Comment=Fast, private photos from your folders, Immich and Nextcloud
+Exec=mitten
+Icon=tech.pinal.mitten
+StartupNotify=true
+StartupWMClass=tech.pinal.mitten
+Terminal=false
+Categories=Graphics;Photography;Viewer;
+Keywords=photos;pictures;gallery;albums;immich;nextcloud;
