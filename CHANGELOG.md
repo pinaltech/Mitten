@@ -11,6 +11,8 @@ same version in `Cargo.toml` and `native/Info.plist`.
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-22
+
 The first release.
 
 ### Added
