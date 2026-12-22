@@ -1,0 +1,68 @@
+# Mitten's Flatpak, published to Mitten's own repository at
+# https://linux.repo.pinal.tech/mitten/ (see .github/workflows/release.yml).
+#
+# Local build (from the repository root):
+#   flatpak-builder --user --install --force-clean build-dir packaging/flatpak/tech.pinal.mitten.yml
+id: tech.pinal.mitten
+# The runtime Picacho uses too, so the two share one download.
+runtime: org.gnome.Platform
+runtime-version: '51'
+sdk: org.gnome.Sdk
+command: mitten
+finish-args:
+  # Immich, Nextcloud, Pinal Photos and map tiles; Pinal's sign-in answers on
+  # 127.0.0.1.
+  - --share=network
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  # GPU rendering.
+  - --device=dri
+  # Photos stay where they are. A folder elsewhere is granted when it is
+  # chosen in the file dialog (the document portal).
+  - --filesystem=xdg-pictures
+  # Credentials live in the Secret Service (GNOME Keyring, KWallet).
+  - --talk-name=org.freedesktop.secrets
+modules:
+  - name: mitten
+    buildsystem: simple
+    build-options:
+      # The build installs the Rust toolchain Picacho builds with, and lets
+      # cargo fetch the locked crates. Only for this repository; Flathub
+      # builds offline.
+      build-args:
+        - --share=network
+      env:
+        CARGO_HOME: /run/build/mitten/.cargo
+        RUSTUP_HOME: /run/build/mitten/.rustup
+      # The release profile already leaves symbols out; no .Debug extension.
+      no-debuginfo: true
+    build-commands:
+      # rustup-init 1.28.2, checked against its published SHA-256 before it
+      # runs.
+      - |
+        case "$(uname -m)" in
+          x86_64) sum=20a06e644b0d9bd2fbdbfd52d42540bdde820ea7df86e92e533c073da0cdd43c ;;
+          aarch64) sum=e3853c5a252fca15252d07cb23a1bdd9377a8c6f3efa01531109281ae47f841c ;;
+          *) echo "no checked rustup-init for $(uname -m)" >&2; exit 1 ;;
+        esac
+        curl --proto '=https' --tlsv1.2 -sSf -o rustup-init \
+          "https://static.rust-lang.org/rustup/archive/1.28.2/$(uname -m)-unknown-linux-gnu/rustup-init"
+        echo "$sum  rustup-init" | sha256sum -c -
+        chmod +x rustup-init
+        ./rustup-init -y --profile minimal --default-toolchain 1.100.0 --no-modify-path
+      - $CARGO_HOME/bin/cargo build --release --locked
+      - install -Dm755 target/release/mitten /app/bin/mitten
+      - install -Dm644 packaging/linux/tech.pinal.mitten.svg /app/share/icons/hicolor/scalable/apps/tech.pinal.mitten.svg
+      - install -Dm644 packaging/flatpak/tech.pinal.mitten.desktop /app/share/applications/tech.pinal.mitten.desktop
+      - python3 scripts/release/changelog.py metainfo packaging/flatpak/tech.pinal.mitten.metainfo.xml /app/share/metainfo/tech.pinal.mitten.metainfo.xml
+    sources:
+      - type: dir
+        path: ../..
+        skip:
+          - target
+          - build-dir
+          - .flatpak-builder
+          - build-repo
+          - build
+          - out

@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>tech.pinal.mitten</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Mitten</name>
+  <summary>Fast, private photos from your folders and servers</summary>
+  <description>
+    <p>Mitten is a fast, native photo library written in Rust with GPUI. It runs without Electron or a webview, and it browses the photos you already have where they already are, without copying originals: in local folders, Immich, Nextcloud and Pinal Photos. A quiet sidebar, an adaptive image grid and a focused viewer come in light and dark palettes with a choice of accent colors.</p>
+  </description>
+  <developer id="tech.pinal">
+    <name>Pinal Tech</name>
+  </developer>
+  <launchable type="desktop-id">tech.pinal.mitten.desktop</launchable>
+  <url type="homepage">https://pinal.tech/apps/mitten</url>
+  <url type="bugtracker">https://github.com/pinaltech/Mitten/issues</url>
+  <url type="vcs-browser">https://github.com/pinaltech/Mitten</url>
+  <screenshots>
+    <screenshot type="default">
+      <caption>The library: photos in a grid beside the sidebar</caption>
+      <image>https://linux.repo.pinal.tech/mitten/screenshots/library.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>A photo in the viewer, with its details</caption>
+      <image>https://linux.repo.pinal.tech/mitten/screenshots/viewer.png</image>
+    </screenshot>
+  </screenshots>
+  <branding>
+    <color type="primary" scheme_preference="light">#E6F2EA</color>
+    <color type="primary" scheme_preference="dark">#005353</color>
+  </branding>
+  <content_rating type="oars-1.1"/>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+    <control>touch</control>
+  </supports>
+  <requires>
+    <display_length compare="ge">360</display_length>
+  </requires>
+  <categories>
+    <category>Graphics</category>
+    <category>Photography</category>
+    <category>Viewer</category>
+  </categories>
+  <keywords>
+    <keyword>photos</keyword>
+    <keyword>pictures</keyword>
+    <keyword>gallery</keyword>
+    <keyword>albums</keyword>
+  </keywords>
+  <!-- Filled from CHANGELOG.md at build time (scripts/release/changelog.py). -->
+  <releases/>
+</component>

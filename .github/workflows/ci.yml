@@ -1,16 +1,29 @@
+# The check for dev and every pull request. Only beta and stable deploy
+# (release.yml).
 name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [dev]
   pull_request:
 
+# Tests need nothing but to read the code.
+permissions:
+  contents: read
+
 jobs:
-  build:
+  test:
+    name: Test
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      # Only pushes save: no other run can read a pull request's cache, and
+      # those copies filled the repository's 10 GB and evicted dev's.
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.event_name == 'push' }}
+      - name: Crates come from this repository or a published source
+        run: sh scripts/check-patches.sh
       - name: Test
         run: cargo test --locked

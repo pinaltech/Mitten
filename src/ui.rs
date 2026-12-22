@@ -6906,6 +6906,9 @@ pub fn run() -> anyhow::Result<()> {
             ]);
             cx.open_window(
                 WindowOptions {
+                    // Linux desktops find the window's icon and name by it
+                    // (packaging/flatpak/tech.pinal.mitten.desktop).
+                    app_id: Some("tech.pinal.mitten".into()),
                     window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                         None,
                         size(px(1280.), px(820.)),
