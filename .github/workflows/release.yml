@@ -1,0 +1,255 @@
+# Builds Mitten for Linux (Flatpak), publishes it to Mitten's own repository on
+# Cloudflare R2, and creates the GitHub release with the bundles. The same
+# pipeline as Picacho's.
+#
+#   push to beta     the rolling beta: "Beta Build", no version number. Flatpak
+#                    branch "beta", and the GitHub pre-release "beta-build" (a
+#                    tag apart from the branch's name), replaced on every push.
+#   push to stable   a release of Cargo.toml's version X.Y.Z: Flatpak branch
+#                    "stable", and the GitHub release vX.Y.Z, which tags the
+#                    commit. The version must have a dated CHANGELOG.md section,
+#                    and vX.Y.Z must not tag any other commit (stable-pr.yml
+#                    checks this before a pull request into stable can merge).
+#
+# Pull requests into dev that touch the packaging build it without publishing,
+# with a quicker profile (no LTO). Pull requests into beta and stable don't:
+# the push that merges them builds the same code minutes later.
+# Repository: https://linux.repo.pinal.tech/mitten/repo/
+name: Release
+
+on:
+  push:
+    branches: [beta, stable]
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: "Branch to (re)build and publish"
+        required: true
+        type: choice
+        options: [beta, stable]
+  pull_request:
+    branches: [dev]
+    paths:
+      - packaging/**
+      - scripts/release/**
+      - .github/workflows/release.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  # The publish job rewrites the repository's index: one release at a time.
+  # Pull request builds publish nothing and run on their own.
+  group: ${{ github.event_name == 'pull_request' && format('release-check-{0}', github.ref) || 'release' }}
+  cancel-in-progress: false
+
+env:
+  # beta, stable, or check (a pull request: build only).
+  CHANNEL: ${{ inputs.channel || (github.event_name == 'push' && github.ref_name) || 'check' }}
+
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    outputs:
+      sha: ${{ steps.version.outputs.sha }}
+      channel: ${{ env.CHANNEL }}
+      publish: ${{ steps.version.outputs.publish }}
+      version: ${{ steps.version.outputs.version }}
+      label: ${{ steps.version.outputs.label }}
+      tag: ${{ steps.version.outputs.tag }}
+      branch: ${{ steps.version.outputs.branch }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.channel || github.sha }}
+          fetch-depth: 0
+      - name: Crates come from this repository or a published source
+        run: sh scripts/check-patches.sh
+      - id: version
+        run: |
+          sha=$(git rev-parse HEAD)
+          crate=$(sed -n 's/^version *= *"\(.*\)"/\1/p' Cargo.toml | head -n 1)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          case "$CHANNEL" in
+            stable)
+              case "$crate" in
+                *-*) echo "::error::A stable release needs a plain X.Y.Z version, not $crate"; exit 1 ;;
+              esac
+              python3 scripts/release/changelog.py check "$crate"
+              tag="v$crate"
+              if tagged=$(git rev-parse -q --verify "refs/tags/$tag^{commit}"); then
+                if [ "$tagged" != "$sha" ]; then
+                  echo "::error::$tag already tags $tagged; set a new version in Cargo.toml"
+                  exit 1
+                fi
+              fi
+              {
+                echo "publish=true"
+                echo "version=$crate"
+                echo "label=$crate"
+                echo "tag=$tag"
+                echo "branch=stable"
+              } >> "$GITHUB_OUTPUT"
+              ;;
+            beta)
+              {
+                echo "publish=true"
+                echo "version=${{ github.run_number }}"
+                echo "label=beta"
+                echo "tag=beta-build"
+                echo "branch=beta"
+              } >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              {
+                echo "publish=false"
+                echo "version=$crate"
+                echo "label=$crate"
+                echo "tag="
+                echo "branch=stable"
+              } >> "$GITHUB_OUTPUT"
+              ;;
+          esac
+
+  flatpak:
+    needs: prepare
+    strategy:
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-51
+      options: --privileged
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+      - uses: actions/cache/restore@v4
+        with:
+          path: .flatpak-builder
+          key: flatpak-builder-${{ matrix.arch }}-${{ hashFiles('packaging/flatpak/tech.pinal.mitten.yml') }}
+          restore-keys: flatpak-builder-${{ matrix.arch }}-
+      - name: Build
+        run: |
+          branch=${{ needs.prepare.outputs.branch }}
+          label=${{ needs.prepare.outputs.label }}
+          manifest=packaging/flatpak/tech.pinal.mitten.yml
+          if [ "${{ needs.prepare.outputs.channel }}" = beta ]; then
+            # The beta calls itself "Beta Build" (MITTEN_CHANNEL at compile time).
+            sed -i 's/^      env:$/      env:\n        MITTEN_CHANNEL: beta/' "$manifest"
+            grep -q "MITTEN_CHANNEL: beta" "$manifest"
+          fi
+          if [ "${{ needs.prepare.outputs.publish }}" != true ]; then
+            # A check publishes nothing: skip LTO and compile in parallel.
+            sed -i 's/^      env:$/      env:\n        CARGO_PROFILE_RELEASE_LTO: "false"\n        CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"/' "$manifest"
+            grep -q "CARGO_PROFILE_RELEASE_LTO" "$manifest"
+          fi
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak-builder --user --install-deps-from=flathub --disable-rofiles-fuse --force-clean \
+            --arch=${{ matrix.arch }} --default-branch="$branch" --repo=build-repo \
+            build-dir "$manifest"
+          mkdir -p out
+          flatpak build-bundle --arch=${{ matrix.arch }} \
+            --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
+            build-repo "out/mitten-$label-${{ matrix.arch }}.flatpak" tech.pinal.mitten "$branch"
+          tar -cf "out/build-repo-${{ matrix.arch }}.tar" build-repo
+      # Only publishing builds save. The default branch is stable, so its cache
+      # is the one every branch and pull request can read.
+      - if: needs.prepare.outputs.publish == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .flatpak-builder
+          key: flatpak-builder-${{ matrix.arch }}-${{ hashFiles('packaging/flatpak/tech.pinal.mitten.yml') }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flatpak-${{ matrix.arch }}
+          path: out/*
+          if-no-files-found: error
+
+  publish-linux:
+    needs: [prepare, flatpak]
+    if: needs.prepare.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: flatpak-*
+          path: out
+          merge-multiple: true
+      - name: Install tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q rclone flatpak ostree
+      - name: Publish to linux.repo.pinal.tech
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          FLATPAK_GPG_PRIVATE_KEY: ${{ secrets.FLATPAK_GPG_PRIVATE_KEY }}
+          FLATPAK_GPG_KEY_ID: 0996483F6998AB8722D3866FF094B0B445C2E4CD
+        run: |
+          repos=""
+          for arch in x86_64 aarch64; do
+            mkdir -p "build/$arch"
+            tar -xf "out/build-repo-$arch.tar" -C "build/$arch"
+            repos="$repos build/$arch/build-repo"
+          done
+          sh scripts/release/publish-flatpak.sh $repos
+
+  github-release:
+    needs: [prepare, flatpak, publish-linux]
+    if: needs.prepare.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.prepare.outputs.sha }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          install='
+          ### Install
+
+          **Linux:** `flatpak install --from https://linux.repo.pinal.tech/mitten/tech.pinal.mitten.stable.flatpakref` (beta: `tech.pinal.mitten.beta.flatpakref`), or install a `.flatpak` bundle below.'
+          assets="out/*.flatpak"
+          if [ "${{ needs.prepare.outputs.channel }}" = beta ]; then
+            # One rolling pre-release: replace the last beta and move its tag.
+            {
+              echo "The rolling beta of Mitten, built from \`${SHA}\` on the beta branch. It has no version number."
+              echo "$install"
+            } > notes.md
+            gh release delete "$TAG" --yes --cleanup-tag 2>/dev/null || true
+            gh release create "$TAG" $assets --target "$SHA" \
+              --title "Mitten Beta Build" --notes-file notes.md --prerelease --latest=false
+          else
+            version=${{ needs.prepare.outputs.version }}
+            {
+              python3 scripts/release/changelog.py notes "$version"
+              echo "$install"
+            } > notes.md
+            if gh release view "$TAG" >/dev/null 2>&1; then
+              gh release upload "$TAG" $assets --clobber
+              gh release edit "$TAG" --notes-file notes.md
+            elif git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null; then
+              gh release create "$TAG" $assets --title "Mitten $version" --notes-file notes.md --verify-tag
+            else
+              # Tags the commit only now that it has been published.
+              gh release create "$TAG" $assets --target "$SHA" --title "Mitten $version" --notes-file notes.md
+            fi
+          fi

@@ -29,7 +29,7 @@ cursors. Use an API key with asset read/view/download permissions (plus the
 write permissions below for two-way sync).
 
 Remote credentials are stored with `keyring` (Keychain on macOS, Windows
-Credential Manager, or Linux kernel keyring). Settings contain no API keys or
+Credential Manager, or the Secret Service on Linux). Settings contain no API keys or
 passwords. If the system keyring cannot save credentials, connection fails
 instead of saving them in plaintext. Use HTTPS for remote servers; explicit HTTP
 URLs are supported for local servers. Redirects are rejected so custom API keys
