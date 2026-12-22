@@ -16,7 +16,8 @@
 # scripts/release/r2-env.sh, FLATPAK_GPG_PRIVATE_KEY and FLATPAK_GPG_KEY_ID.
 set -eu
 . scripts/release/r2-env.sh
-dest=linux-repository/mitten
+# Not `dest`: r2_publish sets that name (sh functions share variables).
+prefix=linux-repository/mitten
 work=build/flatpak-publish
 rm -rf "$work"
 mkdir -p "$work"
@@ -29,7 +30,7 @@ printf '%s\n' "$FLATPAK_GPG_PRIVATE_KEY" | gpg --batch --quiet --import
 sign="--gpg-sign=$FLATPAK_GPG_KEY_ID --gpg-homedir=$GNUPGHOME"
 
 repo="$work/repo"
-rclone copy r2:$dest/repo "$repo"
+rclone copy r2:$prefix/repo "$repo"
 if [ ! -f "$repo/config" ]; then
     ostree init --mode=archive-z2 --repo="$repo"
 fi
@@ -55,7 +56,7 @@ flatpak build-update-repo $sign \
     --prune --prune-depth=5 \
     "$repo"
 
-r2_publish "$repo" $dest/repo 'summary*' 'summaries/**' 'config'
+r2_publish "$repo" $prefix/repo 'summary*' 'summaries/**' 'config'
 
 # The repository and install files, the icon and the metainfo screenshots.
 site="$work/site"
@@ -63,4 +64,4 @@ mkdir -p "$site/screenshots"
 cp packaging/flatpak/mitten.flatpakrepo packaging/flatpak/tech.pinal.mitten.*.flatpakref "$site/"
 cp packaging/linux/tech.pinal.mitten.svg "$site/"
 cp docs/screenshots/library.png docs/screenshots/viewer.png "$site/screenshots/"
-rclone copy --checksum "$site" r2:$dest
+rclone copy --checksum "$site" r2:$prefix
